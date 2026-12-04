@@ -1,0 +1,112 @@
+version: 1
+
+entries:
+  - text: "no function's hot path may regress more than 10%"
+    kind: regression
+    signal: hot_path_time
+    bound: { max_delta: "+10 %" }
+    severity: fail
+
+  - text: "no function's energy may regress more than 10%"
+    kind: regression
+    signal: energy
+    bound: { max_delta: "+10 %" }
+    severity: fail
+
+  - text: "no unbounded recursion anywhere — worst-case depth must stay computable"
+    kind: invariant
+    signal: unbounded_recursion
+    bound: { max: 0 }
+    severity: fail
+
+  - text: "no callees missing from the binary — declaration and linkage stay clean"
+    kind: invariant
+    signal: unknown_callees
+    bound: { max: 0 }
+    severity: fail
+
+  - text: "a PR must not grow any signature provider object (rsa_sig.o, dsa_sig.o, ecdsa_sig.o) by more than 10% of ROM"
+
+  - text: "x509_pubkey_ex_d2i_ex should stay under 420 ns"
+    kind: budget
+    function: x509_pubkey_ex_d2i_ex
+    signal: hot_path_time
+    bound: { max: 420, unit: ns }
+    severity: caution
+
+  - text: "d2i_PrivateKey_ex should stay under 100 ns"
+    kind: budget
+    function: d2i_PrivateKey_ex
+    signal: hot_path_time
+    bound: { max: 100, unit: ns }
+    severity: caution
+
+  - text: "d2i_AutoPrivateKey_ex should stay under 145 ns"
+    kind: budget
+    function: d2i_AutoPrivateKey_ex
+    signal: hot_path_time
+    bound: { max: 145, unit: ns }
+    severity: caution
+
+  - text: "EVP_PKCS82PKEY_ex should stay under 330 ns"
+    kind: budget
+    function: EVP_PKCS82PKEY_ex
+    signal: hot_path_time
+    bound: { max: 330, unit: ns }
+    severity: caution
+
+  - text: "item_verify should stay under 330 ns"
+    kind: budget
+    function: item_verify
+    signal: hot_path_time
+    bound: { max: 330, unit: ns }
+    severity: caution
+
+  - text: "item_verify should use less than 65 nWs of energy"
+    kind: budget
+    function: item_verify
+    signal: energy
+    bound: { max: 65, unit: nWs }
+    severity: caution
+
+  - text: "ossl_x509_algor_check_sig should stay under 150 ns"
+    kind: budget
+    function: ossl_x509_algor_check_sig
+    signal: hot_path_time
+    bound: { max: 150, unit: ns }
+    severity: caution
+
+  - text: "ossl_x509_algor_check_sig should keep its stack frame under 128 bytes"
+    kind: budget
+    function: ossl_x509_algor_check_sig
+    signal: stack_frame_size
+    bound: { max: 128, unit: B }
+    severity: caution
+
+  - text: "EVP_PKEY_sign should stay under 195 ns"
+    kind: budget
+    function: EVP_PKEY_sign
+    signal: hot_path_time
+    bound: { max: 195, unit: ns }
+    severity: caution
+
+  - text: "EVP_PKEY_verify should stay under 205 ns"
+    kind: budget
+    function: EVP_PKEY_verify
+    signal: hot_path_time
+    bound: { max: 205, unit: ns }
+    severity: caution
+
+  - text: "EVP_DigestVerifyFinal should stay under 280 ns"
+    kind: budget
+    function: EVP_DigestVerifyFinal
+    signal: hot_path_time
+    bound: { max: 280, unit: ns }
+    severity: caution
+
+  - text: "EVP_PKEY_CTX_set_params should stay under 195 ns"
+    kind: budget
+    function: EVP_PKEY_CTX_set_params
+    signal: hot_path_time
+    bound: { max: 195, unit: ns }
+    severity: caution
