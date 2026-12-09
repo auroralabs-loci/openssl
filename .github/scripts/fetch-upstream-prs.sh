@@ -199,14 +199,26 @@ while true; do
 
     # Check for merge conflicts - against loci/main-* when targeting it, otherwise upstream default
     if [ -n "$pr_base_sha" ]; then
-      conflict_target="refs/heads/${loci_main_branch}"
+      # sync-loci-main.sh creates a local branch only when it (re)builds it; an up-to-date one exists only on origin.
+      if git show-ref --verify --quiet "refs/heads/${loci_main_branch}"; then
+        conflict_target="refs/heads/${loci_main_branch}"
+      else
+        conflict_target="refs/remotes/origin/${loci_main_branch}"
+      fi
       conflict_target_name="$loci_main_branch"
     else
       conflict_target="refs/remotes/upstream/${UPSTREAM_DEFAULT}"
       conflict_target_name="upstream ${UPSTREAM_DEFAULT}"
     fi
 
-    if ! git merge-tree --write-tree --merge-base "${merge_base}" "${pull_head_sha}" "${conflict_target}" &>/dev/null; then
+    # merge-tree exits 1 on conflicts; any other failure (e.g. a missing ref) is an error, not a conflict.
+    merge_rc=0
+    merge_out=$(git merge-tree --write-tree --merge-base "${merge_base}" "${pull_head_sha}" "${conflict_target}" 2>&1) || merge_rc=$?
+    if [ "$merge_rc" -gt 1 ]; then
+      echo "::error::PR #${pull_num}: could not check for conflicts with ${conflict_target_name}: ${merge_out}"
+      exit 1
+    fi
+    if [ "$merge_rc" -eq 1 ]; then
       echo "  PR #${pull_num}: has conflicts with ${conflict_target_name}. Skipping."
       if [ "$manual_mode" -eq 1 ]; then
         echo "::error::PR has merge conflicts with ${conflict_target_name}"
