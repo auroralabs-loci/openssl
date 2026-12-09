@@ -17,8 +17,15 @@ SCRIPT_DIR="$(dirname "$0")"
 #   MAX_UPSTREAM_PRS          - max PRs to process
 #
 # Optional environment variables (for manual mode):
-#   PR_URL                - specific PR URL to mirror
-#   BASE_SHA              - upstream main commit SHA to use as base (overrides merge-base)
+#   PR_URL                - PR URL(s) to mirror, separated by spaces or commas
+#   BASE_SHA              - upstream main commit SHA to use as base (overrides merge-base; single PR only)
+#   MANUAL_ONLY           - "true": refuse discovery mode, and compare each PR against loci/main-<its merge-base>
+#                           (as if BASE_SHA were its own merge-base) instead of main
+
+if [ "${MANUAL_ONLY:-}" = "true" ] && [ -z "${PR_URL:-}" ] && [ -z "${BASE_SHA:-}" ]; then
+  echo "::error::MANUAL_ONLY is set: provide pr_url (and/or base_sha). Discovery of upstream PRs is disabled."
+  exit 1
+fi
 
 git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null || true
 git fetch upstream "${UPSTREAM_DEFAULT}:refs/remotes/upstream/${UPSTREAM_DEFAULT}"
@@ -47,22 +54,28 @@ max_pulls="${MAX_UPSTREAM_PRS:-2}"
 
 if [ -n "${PR_URL:-}" ]; then
   manual_mode=1
-  echo "Manual mode: processing PR from URL: ${PR_URL}"
+  read -r -a pr_urls <<<"${PR_URL//,/ }"
+  echo "Manual mode: processing ${#pr_urls[@]} PR URL(s): ${pr_urls[*]}"
 
-  if [[ ! "$PR_URL" =~ ^https://github.com/([^/]+/[^/]+)/pull/([0-9]+)$ ]]; then
-    echo "::error::Invalid PR URL format. Expected: https://github.com/owner/repo/pull/123"
+  if [ "${#pr_urls[@]}" -gt 1 ] && [ -n "${BASE_SHA:-}" ]; then
+    echo "::error::base_sha applies to a single PR; leave it empty when passing several PR URLs"
     exit 1
   fi
 
-  pr_repo="${BASH_REMATCH[1]}"
-  manual_pr_num="${BASH_REMATCH[2]}"
+  manual_pr_nums=()
+  for url in "${pr_urls[@]}"; do
+    if [[ ! "$url" =~ ^https://github.com/([^/]+/[^/]+)/pull/([0-9]+)/?$ ]]; then
+      echo "::error::Invalid PR URL format (${url}). Expected: https://github.com/owner/repo/pull/123"
+      exit 1
+    fi
+    if [ "${BASH_REMATCH[1]}" != "$UPSTREAM_REPO" ]; then
+      echo "::error::PR repo (${BASH_REMATCH[1]}) does not match UPSTREAM_REPO (${UPSTREAM_REPO})"
+      exit 1
+    fi
+    manual_pr_nums+=("${BASH_REMATCH[2]}")
+  done
 
-  if [ "$pr_repo" != "$UPSTREAM_REPO" ]; then
-    echo "::error::PR repo (${pr_repo}) does not match UPSTREAM_REPO (${UPSTREAM_REPO})"
-    exit 1
-  fi
-
-  pulls=$(gh api "repos/${UPSTREAM_REPO}/pulls/${manual_pr_num}" | jq -s '.')
+  pulls=$(for n in "${manual_pr_nums[@]}"; do gh api "repos/${UPSTREAM_REPO}/pulls/${n}"; done | jq -s '.')
 else
   lookback_days="${UPSTREAM_PR_LOOKBACK_DAYS:-7}"
   cutoff=$(date -u -d "${lookback_days} days ago" +%Y-%m-%dT%H:%M:%SZ)
@@ -129,9 +142,11 @@ while true; do
     git fetch upstream "refs/pull/${pull_num}/head:refs/remotes/upstream/pr/${pull_num}" 2>/dev/null || \
     git fetch upstream "${pull_head_sha}:refs/remotes/upstream/pr/${pull_num}" 2>/dev/null || true
 
-    # Determine merge-base: use BASE_SHA if provided, otherwise compute it
-    if [ -n "${BASE_SHA:-}" ]; then
-      merge_base="${BASE_SHA}"
+    # Determine merge-base: use BASE_SHA if provided, otherwise compute it.
+    # pr_base_sha set means "target loci/main-<merge-base>" (explicit BASE_SHA, or MANUAL_ONLY manual mode).
+    pr_base_sha="${BASE_SHA:-}"
+    if [ -n "$pr_base_sha" ]; then
+      merge_base="$pr_base_sha"
       echo "  PR #${pull_num}: using provided BASE_SHA as merge-base: ${merge_base}"
     else
       merge_base=$(git merge-base "${pull_head_sha}" "refs/remotes/upstream/${UPSTREAM_DEFAULT}" 2>/dev/null || true)
@@ -144,6 +159,10 @@ while true; do
         continue
       fi
       echo "  PR #${pull_num}: computed merge-base: ${merge_base}"
+      # Compare against the PR's own base, so PRs that conflict with today's main still run.
+      if [ "$manual_mode" -eq 1 ] && [ "${MANUAL_ONLY:-}" = "true" ]; then
+        pr_base_sha="$merge_base"
+      fi
     fi
 
     short_merge_base="${merge_base:0:7}"
@@ -178,8 +197,8 @@ while true; do
       fi
     fi
 
-    # Check for merge conflicts - against loci/main-* when BASE_SHA provided, otherwise upstream default
-    if [ -n "${BASE_SHA:-}" ]; then
+    # Check for merge conflicts - against loci/main-* when targeting it, otherwise upstream default
+    if [ -n "$pr_base_sha" ]; then
       conflict_target="refs/heads/${loci_main_branch}"
       conflict_target_name="$loci_main_branch"
     else
@@ -208,8 +227,8 @@ while true; do
       fi
     fi
 
-    # Determine if we should target loci/main-* (only when base_sha explicitly provided)
-    if [ -n "${BASE_SHA:-}" ]; then
+    # Target loci/main-* when base_sha was provided or MANUAL_ONLY picked the PR's merge-base
+    if [ -n "$pr_base_sha" ]; then
       use_loci_base=1
     else
       use_loci_base=0
@@ -238,7 +257,7 @@ while true; do
     echo "  PR #${pull_num}: added (${selected_pulls_count})."
   done < <(echo "$pulls" | jq -c '.[]' 2>/dev/null)
 
-  # In manual mode, we only process one PR, so break after first iteration
+  # In manual mode all requested PRs were in the single batch above
   if [ "$manual_mode" -eq 1 ]; then
     break
   fi

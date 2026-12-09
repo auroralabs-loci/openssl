@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       pr_url:
-        description: 'Upstream PR or Gerrit change URL to mirror (e.g., https://github.com/owner/repo/pull/123)'
+        description: 'Upstream PR or Gerrit change URL to mirror (e.g., https://github.com/owner/repo/pull/123); several GitHub PR URLs may be separated by spaces or commas'
         required: false
         type: string
       base_sha:
@@ -24,12 +24,18 @@ concurrency:
 
 jobs:
   sync-pulls:
-    if: vars.UPSTREAM_REPO != '' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/overlay')
+    # MANUAL_ONLY=true: only workflow_dispatch runs; the hourly schedule is skipped.
+    if: >-
+      vars.UPSTREAM_REPO != '' &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/overlay') &&
+      (github.event_name != 'schedule' || vars.MANUAL_ONLY != 'true')
     runs-on: ubuntu-latest
 
     env:
       GH_TOKEN: ${{ secrets.MIRROR_REPOS_WRITE_PAT }}
       UPSTREAM_REPO: '${{ vars.UPSTREAM_REPO }}'
+      MANUAL_ONLY: '${{ vars.MANUAL_ONLY }}'
+      LOCI_BASE_WAIT_MINUTES: '${{ vars.LOCI_BASE_WAIT_MINUTES }}'
       SYNC_HOURS: '${{ vars.SYNC_PRS_HOURS }}'
       MAX_UPSTREAM_PRS: '${{ vars.MIRROR_MAX_UPSTREAM_PRS }}'
       UPSTREAM_PR_LOOKBACK_DAYS: '${{ vars.MIRROR_UPSTREAM_PR_LOOKBACK_DAYS }}'

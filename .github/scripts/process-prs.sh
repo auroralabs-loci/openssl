@@ -33,12 +33,24 @@ while read -r line; do
 
   echo "::group::PR #${num}: ${loci_pr_branch} -> ${target_base}"
 
+  # MANUAL_ONLY: the comparison needs the base version in LOCI, so wait for its analysis before
+  # the push below (which re-runs an existing mirror PR) or the PR creation (which starts a new one).
+  if [ "${MANUAL_ONLY:-}" = "true" ] && [ "$use_loci_base" -eq 1 ]; then
+    wait_for_base_analysis "$loci_main_branch"
+  fi
+
   echo "Updating ${loci_pr_branch} to ${pull_head_sha}."
   if git show-ref --verify --quiet "refs/remotes/upstream/pr/${num}"; then
     git branch --no-track -f "${loci_pr_branch}" "refs/remotes/upstream/pr/${num}"
   else
     git fetch upstream "refs/pull/${num}/head:refs/heads/${loci_pr_branch}" || \
     git fetch upstream "${pull_head_sha}:refs/heads/${loci_pr_branch}"
+  fi
+
+  # MANUAL_ONLY: drop upstream's workflows so the push and the mirror PR start only LOCI Analysis.
+  # Adds one commit on top of the PR head; the built sources are unchanged.
+  if [ "${MANUAL_ONLY:-}" = "true" ]; then
+    git branch --no-track -f "${loci_pr_branch}" "$(strip_upstream_workflows "refs/heads/${loci_pr_branch}")"
   fi
   git push origin "refs/heads/${loci_pr_branch}:refs/heads/${loci_pr_branch}" --force
 

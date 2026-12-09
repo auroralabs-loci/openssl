@@ -15,7 +15,11 @@ concurrency:
 
 jobs:
   process:
-    if: vars.UPSTREAM_REPO != '' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/overlay')
+    # MANUAL_ONLY=true: the hourly schedule is skipped (manual mode never creates pending branches).
+    if: >-
+      vars.UPSTREAM_REPO != '' &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/overlay') &&
+      (github.event_name != 'schedule' || vars.MANUAL_ONLY != 'true')
     runs-on: ubuntu-latest
 
     env:

@@ -27,6 +27,7 @@ jobs:
       false && vars.UPSTREAM_REPO != '' && (
         github.event_name == 'workflow_dispatch' ||
         (
+          vars.MANUAL_ONLY != 'true' &&
           github.event.issue.pull_request != null &&
           contains(github.event.comment.body, '<!-- loci-sticky:comment -->')
         )

@@ -61,6 +61,79 @@ upsert_mirror_pr_gerrit() {
     --body "$(printf '> [!NOTE]\n> Source change: [%s](%s)\n<!-- loci-source-gerrit: %s -->\n%s' "${project}~${num}" "$url" "${url#https://}" "$body")"
 }
 
+# strip_upstream_workflows <commit>
+#
+# Prints a commit on top of <commit> whose .github/workflows/ keeps only loci-analysis.yml,
+# or <commit> itself when there is nothing to remove. Uses a private index, so the worktree
+# and the checked-out branch are untouched. Pushing the result never starts upstream CI.
+strip_upstream_workflows() {
+  local commit="$1" index tree
+  index="$(git rev-parse --git-dir)/loci-strip-index"
+  rm -f "$index"
+  GIT_INDEX_FILE="$index" git read-tree "$commit"
+  GIT_INDEX_FILE="$index" git ls-files -z -- .github/workflows |
+    { grep -zvxF .github/workflows/loci-analysis.yml || true; } |
+    GIT_INDEX_FILE="$index" git update-index -z --force-remove --stdin
+  tree=$(GIT_INDEX_FILE="$index" git write-tree)
+  rm -f "$index"
+
+  if [ "$tree" = "$(git rev-parse "${commit}^{tree}")" ]; then
+    git rev-parse "${commit}^{commit}"
+  else
+    git commit-tree "$tree" -p "$commit" -m "Remove upstream workflows (MANUAL_ONLY)"
+  fi
+}
+
+# wait_for_base_analysis <loci_main_branch>
+#
+# Waits for the LOCI Analysis run on the branch's current head to finish successfully.
+# If no run appears within 3 minutes (e.g. the branch was pushed while Actions was off),
+# starts one via workflow_dispatch. Fails on an unsuccessful run or after
+# LOCI_BASE_WAIT_MINUTES (default 180).
+wait_for_base_analysis() {
+  local branch="$1" sha run status conclusion url
+  local timeout_min="${LOCI_BASE_WAIT_MINUTES:-180}"
+  local deadline=$((SECONDS + timeout_min * 60)) dispatch_after=$((SECONDS + 180)) dispatched=0 last=""
+
+  sha=$(git ls-remote --heads origin "refs/heads/${branch}" | cut -f1)
+  if [ -z "$sha" ]; then
+    echo "::error::${branch} not found on origin"
+    return 1
+  fi
+
+  while :; do
+    run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow loci-analysis.yml \
+            --branch "$branch" --commit "$sha" --limit 1 \
+            --json status,conclusion,url --jq '.[0] // empty' 2>/dev/null || true)
+
+    if [ -n "$run" ]; then
+      status=$(jq -r .status <<<"$run")
+      conclusion=$(jq -r .conclusion <<<"$run")
+      url=$(jq -r .url <<<"$run")
+      if [ "$status" = "completed" ]; then
+        if [ "$conclusion" = "success" ]; then
+          echo "Base analysis for ${branch} succeeded: ${url}"
+          return 0
+        fi
+        echo "::error::Base analysis for ${branch} ended with '${conclusion}': ${url}. Re-run it, then re-run this sync."
+        return 1
+      fi
+      [ "$status" = "$last" ] || echo "Base analysis for ${branch} is ${status}: ${url}"
+      last="$status"
+    elif [ "$dispatched" -eq 0 ] && [ "$SECONDS" -ge "$dispatch_after" ]; then
+      echo "No LOCI Analysis run for ${branch}@${sha:0:7}. Starting one."
+      gh workflow run loci-analysis.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+      dispatched=1
+    fi
+
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "::error::Timed out after ${timeout_min} min waiting for the base analysis of ${branch}"
+      return 1
+    fi
+    sleep 30
+  done
+}
+
 gerrit_project() {
   echo "${UPSTREAM_GERRIT_PROJECT:-$UPSTREAM_REPO}"
 }
