@@ -47,11 +47,9 @@ while read -r line; do
     git fetch upstream "${pull_head_sha}:refs/heads/${loci_pr_branch}"
   fi
 
-  # MANUAL_ONLY: drop upstream's workflows so the push and the mirror PR start only LOCI Analysis.
+  # Add overlay files (.loci/contract.yaml) and, with MANUAL_ONLY, drop upstream's workflows.
   # Adds one commit on top of the PR head; the built sources are unchanged.
-  if [ "${MANUAL_ONLY:-}" = "true" ]; then
-    git branch --no-track -f "${loci_pr_branch}" "$(strip_upstream_workflows "refs/heads/${loci_pr_branch}")"
-  fi
+  git branch --no-track -f "${loci_pr_branch}" "$(overlay_pr_commit "refs/heads/${loci_pr_branch}")"
   git push origin "refs/heads/${loci_pr_branch}:refs/heads/${loci_pr_branch}" --force
 
   upsert_mirror_pr "$loci_pr_branch" "$target_base" "$num"

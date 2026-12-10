@@ -61,27 +61,52 @@ upsert_mirror_pr_gerrit() {
     --body "$(printf '> [!NOTE]\n> Source change: [%s](%s)\n<!-- loci-source-gerrit: %s -->\n%s' "${project}~${num}" "$url" "${url#https://}" "$body")"
 }
 
-# strip_upstream_workflows <commit>
+# Files copied from overlay into every loci/pr-* branch (skipped when overlay lacks them).
+LOCI_PR_OVERLAY_FILES=(.loci/contract.yaml)
+
+# overlay_pr_commit <commit>
 #
-# Prints a commit on top of <commit> whose .github/workflows/ keeps only loci-analysis.yml,
-# or <commit> itself when there is nothing to remove. Uses a private index, so the worktree
-# and the checked-out branch are untouched. Pushing the result never starts upstream CI.
-strip_upstream_workflows() {
-  local commit="$1" index tree
-  index="$(git rev-parse --git-dir)/loci-strip-index"
+# Prints the commit to push as a loci/pr-* branch for upstream head <commit>: one commit on top
+# of it that adds LOCI_PR_OVERLAY_FILES from refs/remotes/origin/overlay and, with MANUAL_ONLY=true,
+# keeps only loci-analysis.yml in .github/workflows/ (so pushes and mirror PRs never start upstream
+# CI). Prints <commit> itself when nothing changes. Built sources are untouched.
+#
+# Uses a private index, so the worktree and checked-out branch are untouched. Identity and dates
+# are fixed (dates taken from <commit>), so the same inputs always give the same SHA and callers
+# can tell whether a pushed branch is up to date.
+overlay_pr_commit() {
+  local commit="$1" index tree path entry mode blob date
+  index="$(git rev-parse --git-dir)/loci-overlay-index"
   rm -f "$index"
   GIT_INDEX_FILE="$index" git read-tree "$commit"
-  GIT_INDEX_FILE="$index" git ls-files -z -- .github/workflows |
-    { grep -zvxF .github/workflows/loci-analysis.yml || true; } |
-    GIT_INDEX_FILE="$index" git update-index -z --force-remove --stdin
+
+  if [ "${MANUAL_ONLY:-}" = "true" ]; then
+    GIT_INDEX_FILE="$index" git ls-files -z -- .github/workflows |
+      { grep -zvxF .github/workflows/loci-analysis.yml || true; } |
+      GIT_INDEX_FILE="$index" git update-index -z --force-remove --stdin
+  fi
+
+  for path in "${LOCI_PR_OVERLAY_FILES[@]}"; do
+    # "<mode> blob <sha>\t<path>"
+    entry=$(git ls-tree refs/remotes/origin/overlay -- "$path" 2>/dev/null || true)
+    [ -n "$entry" ] || continue
+    read -r mode _ blob _ <<<"$entry"
+    GIT_INDEX_FILE="$index" git update-index --add --cacheinfo "${mode},${blob},${path}"
+  done
+
   tree=$(GIT_INDEX_FILE="$index" git write-tree)
   rm -f "$index"
 
   if [ "$tree" = "$(git rev-parse "${commit}^{tree}")" ]; then
     git rev-parse "${commit}^{commit}"
-  else
-    git commit-tree "$tree" -p "$commit" -m "Remove upstream workflows (MANUAL_ONLY)"
+    return
   fi
+
+  date=$(git log -1 --format=%cI "$commit")
+  GIT_AUTHOR_NAME="LOCI overlay" GIT_AUTHOR_EMAIL="loci-overlay@users.noreply.github.com" \
+  GIT_COMMITTER_NAME="LOCI overlay" GIT_COMMITTER_EMAIL="loci-overlay@users.noreply.github.com" \
+  GIT_AUTHOR_DATE="$date" GIT_COMMITTER_DATE="$date" \
+    git commit-tree "$tree" -p "$commit" -m "Add LOCI overlay files"
 }
 
 # wait_for_base_analysis <loci_main_branch>

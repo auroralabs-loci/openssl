@@ -2,6 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(dirname "$0")"
+source "$SCRIPT_DIR/utils.sh"
 
 # Fetches and processes upstream PRs, outputting selected PRs to /tmp/pulls.ndjson
 #
@@ -227,8 +228,9 @@ while true; do
       continue
     fi
 
+    # process-prs.sh pushes overlay_pr_commit of the head, not the head itself
     origin_sha=$(git ls-remote --heads origin "refs/heads/${loci_pr_branch}" | cut -f1 || true)
-    if [ -n "${origin_sha}" ] && [ "${origin_sha}" = "${pull_head_sha}" ]; then
+    if [ -n "${origin_sha}" ] && [ "${origin_sha}" = "$(overlay_pr_commit "$pull_head_sha")" ]; then
       echo "  PR #${pull_num}: already up-to-date."
       # In manual mode, still add it (user explicitly requested); in scheduled mode, skip
       if [ "$manual_mode" -eq 0 ]; then

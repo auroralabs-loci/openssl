@@ -19,9 +19,10 @@ while read -r pending_branch; do
 
   echo "::group::Promoting ${pending_branch} → ${pr_branch}"
 
-  # Rename: push as loci/pr-*, delete loci/pending-pr-*
+  # Rename: push as loci/pr-* (with overlay files on top), delete loci/pending-pr-*
   git fetch origin "${pending_branch}:refs/heads/${pending_branch}"
-  git push origin "refs/heads/${pending_branch}:refs/heads/${pr_branch}" --force
+  pr_commit=$(overlay_pr_commit "refs/heads/${pending_branch}")
+  git push origin "${pr_commit}:refs/heads/${pr_branch}" --force
   git push origin --delete "${pending_branch}"
 
   # Create mirror PR (lib fetches upstream metadata internally)

@@ -134,7 +134,8 @@ while [ "$manual_mode" -eq 1 ] || [ "$selected" -lt "$max_pulls" ]; do
       continue
     fi
 
-    if [ "$(git ls-remote --heads origin "refs/heads/${loci_pr_branch}" | cut -f1)" = "$head" ] && [ "$manual_mode" -eq 0 ]; then
+    # process-prs.sh pushes overlay_pr_commit of the head, not the head itself
+    if [ "$(git ls-remote --heads origin "refs/heads/${loci_pr_branch}" | cut -f1)" = "$(overlay_pr_commit "$head")" ] && [ "$manual_mode" -eq 0 ]; then
       echo "  Change ${num}: already up-to-date. Skipping."
       continue
     fi
