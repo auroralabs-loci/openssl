@@ -61,13 +61,13 @@ upsert_mirror_pr_gerrit() {
     --body "$(printf '> [!NOTE]\n> Source change: [%s](%s)\n<!-- loci-source-gerrit: %s -->\n%s' "${project}~${num}" "$url" "${url#https://}" "$body")"
 }
 
-# Files copied from overlay into every loci/pr-* branch (skipped when overlay lacks them).
-LOCI_PR_OVERLAY_FILES=(.loci/contract.yaml)
+# Files copied from overlay into every loci/pr-* and loci/main-* branch (skipped when overlay lacks them).
+LOCI_OVERLAY_FILES=(.loci/contract.yaml)
 
 # overlay_pr_commit <commit>
 #
 # Prints the commit to push as a loci/pr-* branch for upstream head <commit>: one commit on top
-# of it that adds LOCI_PR_OVERLAY_FILES from refs/remotes/origin/overlay and, with MANUAL_ONLY=true,
+# of it that adds LOCI_OVERLAY_FILES from refs/remotes/origin/overlay and, with MANUAL_ONLY=true,
 # keeps only loci-analysis.yml in .github/workflows/ (so pushes and mirror PRs never start upstream
 # CI). Prints <commit> itself when nothing changes. Built sources are untouched.
 #
@@ -86,7 +86,7 @@ overlay_pr_commit() {
       GIT_INDEX_FILE="$index" git update-index -z --force-remove --stdin
   fi
 
-  for path in "${LOCI_PR_OVERLAY_FILES[@]}"; do
+  for path in "${LOCI_OVERLAY_FILES[@]}"; do
     # "<mode> blob <sha>\t<path>"
     entry=$(git ls-tree refs/remotes/origin/overlay -- "$path" 2>/dev/null || true)
     [ -n "$entry" ] || continue
