@@ -1,7 +1,5 @@
 name: Sync Upstream PRs
 on:
-  schedule:
-    - cron: '30 * * * *'  # hourly at :30, controlled by SYNC_PRS_HOURS
   workflow_dispatch:
     inputs:
       pr_url:
@@ -24,7 +22,7 @@ concurrency:
 
 jobs:
   sync-pulls:
-    # MANUAL_ONLY=true: only workflow_dispatch runs; the hourly schedule is skipped.
+    # Manual dispatch only: the schedule trigger is removed. Re-adding it is safe, MANUAL_ONLY=true still skips scheduled runs.
     if: >-
       vars.UPSTREAM_REPO != '' &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/overlay') &&
